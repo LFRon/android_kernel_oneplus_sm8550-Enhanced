@@ -84,6 +84,7 @@ static int __wake_up_common(struct wait_queue_head *wq_head, unsigned int mode,
 			wait_queue_entry_t *bookmark)
 {
 	wait_queue_entry_t *curr, *next;
+	bool poll_woken = false;
 	int cnt = 0;
 
 	lockdep_assert_held(&wq_head->lock);
@@ -106,11 +107,19 @@ static int __wake_up_common(struct wait_queue_head *wq_head, unsigned int mode,
 		if (flags & WQ_FLAG_BOOKMARK)
 			continue;
 
+		if ((flags & WQ_FLAG_POLL_EXCLUSIVE) && poll_woken)
+			continue;
+
 		ret = curr->func(curr, mode, wake_flags, key);
 		if (ret < 0)
 			break;
-		if (ret && (flags & WQ_FLAG_EXCLUSIVE) && !--nr_exclusive)
-			break;
+
+		if (ret) {
+			if (flags & WQ_FLAG_POLL_EXCLUSIVE)
+				poll_woken = nr_exclusive > 0;
+			else if ((flags & WQ_FLAG_EXCLUSIVE) && !--nr_exclusive)
+				break;
+		}
 
 		if (bookmark && (++cnt > WAITQUEUE_WALK_BREAK_CNT) &&
 				(&next->entry != &wq_head->head)) {
