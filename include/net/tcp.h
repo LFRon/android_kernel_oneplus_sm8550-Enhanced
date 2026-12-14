@@ -682,6 +682,15 @@ static inline u32 __tcp_set_rto(const struct tcp_sock *tp)
 	return usecs_to_jiffies((tp->srtt_us >> 3) + tp->rttvar_us);
 }
 
+static inline unsigned long tcp_reqsk_timeout(struct request_sock *req)
+{
+	/* timeout << 32 is already above TCP_RTO_MAX. */
+	u64 timeout = (u64)TCP_TIMEOUT_INIT <<
+		      min_t(u8, req->num_timeout, 31);
+
+	return (unsigned long)min_t(u64, timeout, TCP_RTO_MAX);
+}
+
 static inline void __tcp_fast_path_on(struct tcp_sock *tp, u32 snd_wnd)
 {
 	/* mptcp hooks are only on the slow path */
