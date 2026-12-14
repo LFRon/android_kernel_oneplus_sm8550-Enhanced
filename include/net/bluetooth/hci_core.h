@@ -28,10 +28,14 @@
 #include <linux/idr.h>
 #include <linux/leds.h>
 #include <linux/rculist.h>
+#include <linux/mutex.h>
 #include <linux/android_kabi.h>
 
 #include <net/bluetooth/hci.h>
 #include <net/bluetooth/hci_sock.h>
+
+/* Serializes accesses to hdev->remote_oob_data without changing hci_dev. */
+extern struct mutex hci_remote_oob_lock;
 
 /* HCI priority */
 #define HCI_PRIO_MAX	7
