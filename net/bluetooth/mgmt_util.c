@@ -186,12 +186,16 @@ struct mgmt_pending_cmd *mgmt_pending_find(unsigned short channel, u16 opcode,
 {
 	struct mgmt_pending_cmd *cmd;
 
+	mutex_lock(hdev->mgmt_pending_lock);
 	list_for_each_entry(cmd, &hdev->mgmt_pending, list) {
 		if (hci_sock_get_channel(cmd->sk) != channel)
 			continue;
-		if (cmd->opcode == opcode)
+		if (cmd->opcode == opcode) {
+			mutex_unlock(hdev->mgmt_pending_lock);
 			return cmd;
+		}
 	}
+	mutex_unlock(hdev->mgmt_pending_lock);
 
 	return NULL;
 }
@@ -203,12 +207,16 @@ struct mgmt_pending_cmd *mgmt_pending_find_data(unsigned short channel,
 {
 	struct mgmt_pending_cmd *cmd;
 
+	mutex_lock(hdev->mgmt_pending_lock);
 	list_for_each_entry(cmd, &hdev->mgmt_pending, list) {
 		if (cmd->user_data != data)
 			continue;
-		if (cmd->opcode == opcode)
+		if (cmd->opcode == opcode) {
+			mutex_unlock(hdev->mgmt_pending_lock);
 			return cmd;
+		}
 	}
+	mutex_unlock(hdev->mgmt_pending_lock);
 
 	return NULL;
 }
@@ -239,6 +247,7 @@ struct mgmt_pending_cmd *mgmt_pending_add(struct sock *sk, u16 opcode,
 
 	cmd->opcode = opcode;
 	cmd->index = hdev->id;
+	cmd->hdev = hdev;
 
 	cmd->param = kmemdup(data, len, GFP_KERNEL);
 	if (!cmd->param) {
@@ -251,7 +260,9 @@ struct mgmt_pending_cmd *mgmt_pending_add(struct sock *sk, u16 opcode,
 	cmd->sk = sk;
 	sock_hold(sk);
 
+	mutex_lock(hdev->mgmt_pending_lock);
 	list_add(&cmd->list, &hdev->mgmt_pending);
+	mutex_unlock(hdev->mgmt_pending_lock);
 
 	return cmd;
 }
@@ -265,6 +276,8 @@ void mgmt_pending_free(struct mgmt_pending_cmd *cmd)
 
 void mgmt_pending_remove(struct mgmt_pending_cmd *cmd)
 {
+	mutex_lock(cmd->hdev->mgmt_pending_lock);
 	list_del(&cmd->list);
+	mutex_unlock(cmd->hdev->mgmt_pending_lock);
 	mgmt_pending_free(cmd);
 }
