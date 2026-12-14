@@ -617,6 +617,9 @@ struct hci_conn *hci_conn_add(struct hci_dev *hdev, int type, bdaddr_t *dst,
 
 	hci_dev_hold(hdev);
 
+	/* Initialize the device before publishing it to RCU readers. */
+	hci_conn_init_sysfs(conn);
+
 	hci_conn_hash_add(hdev, conn);
 
 	/* The SCO and eSCO connections will only be notified when their
@@ -627,8 +630,6 @@ struct hci_conn *hci_conn_add(struct hci_dev *hdev, int type, bdaddr_t *dst,
 		if (hdev->notify)
 			hdev->notify(hdev, HCI_NOTIFY_CONN_ADD);
 	}
-
-	hci_conn_init_sysfs(conn);
 
 	return conn;
 }
