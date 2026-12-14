@@ -1559,8 +1559,26 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 		goto out_unlocked;
 	}
 
-	if (PageDirty(page))
+	if (PageSwapCache(page) || PageDirty(page)) {
+		/*
+		 * KSM pages can gain new mappings at any time, so we must
+		 * not clear their dirty flag.
+		 */
+		if (PageKsm(page))
+			goto out_unlock;
+
+		/*
+		 * Check under the page lock that the page is exclusive: we
+		 * own all mappings, and there are no references from swap
+		 * entries.
+		 */
+		if (total_mapcount(page) != 1)
+			goto out_unlock;
+		if (PageSwapCache(page) && !try_to_free_swap(page))
+			goto out_unlock;
+
 		ClearPageDirty(page);
+	}
 	unlock_page(page);
 
 	if (pmd_young(orig_pmd) || pmd_dirty(orig_pmd)) {
@@ -1574,6 +1592,10 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 
 	mark_page_lazyfree(page);
 	ret = true;
+	goto out;
+
+out_unlock:
+	unlock_page(page);
 out:
 	spin_unlock(ptl);
 out_unlocked:
