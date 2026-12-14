@@ -1645,6 +1645,7 @@ static int dwc3_probe(struct platform_device *pdev)
 	if (!dwc->errcov)
 		return -ENOMEM;
 	dwc->errcov->dwc = dwc;
+	mutex_init(&dwc->errcov->connect_mutex);
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res) {
