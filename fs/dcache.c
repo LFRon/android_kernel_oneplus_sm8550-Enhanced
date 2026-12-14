@@ -2721,6 +2721,98 @@ mismatch:
 }
 EXPORT_SYMBOL(d_alloc_parallel);
 
+/*
+ * Wait queue used by d_alloc_trylock() in-lookup dentries. A trylock caller
+ * never waits, but a normal d_alloc_parallel() can find the dentry and needs
+ * a valid queue to wait on until __d_lookup_done() completes it.
+ */
+static DECLARE_WAIT_QUEUE_HEAD(d_alloc_trylock_wq);
+
+/**
+ * d_alloc_trylock - find or allocate a dentry without waiting for lookup
+ * @parent: parent dentry
+ * @name: name of the dentry; ->hash is computed if zero
+ *
+ * Like d_alloc_parallel(), but if an in-lookup dentry already exists for
+ * @name, return ERR_PTR(-EWOULDBLOCK) instead of waiting for its lookup to
+ * complete. The returned dentry, if newly allocated, is in lookup state and
+ * the caller must complete it with d_lookup_done().
+ */
+struct dentry *d_alloc_trylock(struct dentry *parent, struct qstr *name)
+{
+	struct hlist_bl_head *b;
+	struct hlist_bl_node *node;
+	struct dentry *new, *dentry;
+	unsigned int hash;
+	unsigned seq, r_seq, d_seq;
+
+	if (!name->hash)
+		name->hash = full_name_hash(parent, name->name, name->len);
+	hash = name->hash;
+	b = in_lookup_hash(parent, hash);
+
+	new = d_alloc(parent, name);
+	if (unlikely(!new))
+		return ERR_PTR(-ENOMEM);
+
+retry:
+	rcu_read_lock();
+	seq = smp_load_acquire(&parent->d_inode->i_dir_seq);
+	r_seq = read_seqbegin(&rename_lock);
+	dentry = __d_lookup_rcu(parent, name, &d_seq);
+	if (unlikely(dentry)) {
+		if (!lockref_get_not_dead(&dentry->d_lockref)) {
+			rcu_read_unlock();
+			goto retry;
+		}
+		if (read_seqcount_retry(&dentry->d_seq, d_seq)) {
+			rcu_read_unlock();
+			dput(dentry);
+			goto retry;
+		}
+		rcu_read_unlock();
+		dput(new);
+		return dentry;
+	}
+	if (unlikely(read_seqretry(&rename_lock, r_seq))) {
+		rcu_read_unlock();
+		goto retry;
+	}
+	if (unlikely(seq & 1)) {
+		rcu_read_unlock();
+		goto retry;
+	}
+
+	hlist_bl_lock(b);
+	if (unlikely(READ_ONCE(parent->d_inode->i_dir_seq) != seq)) {
+		hlist_bl_unlock(b);
+		rcu_read_unlock();
+		goto retry;
+	}
+
+	hlist_bl_for_each_entry(dentry, node, b, d_u.d_in_lookup_hash) {
+		if (dentry->d_name.hash != hash)
+			continue;
+		if (dentry->d_parent != parent)
+			continue;
+		if (!d_same_name(dentry, parent, name))
+			continue;
+
+		hlist_bl_unlock(b);
+		rcu_read_unlock();
+		dput(new);
+		return ERR_PTR(-EWOULDBLOCK);
+	}
+
+	rcu_read_unlock();
+	/* we can't take ->d_lock here; it's OK, though. */
+	new->d_flags |= DCACHE_PAR_LOOKUP;
+	new->d_wait = &d_alloc_trylock_wq;
+	hlist_bl_add_head_rcu(&new->d_u.d_in_lookup_hash, b);
+	hlist_bl_unlock(b);
+	return new;
+}
+
 void __d_lookup_done(struct dentry *dentry)
 {
 	struct hlist_bl_head *b = in_lookup_hash(dentry->d_parent,
