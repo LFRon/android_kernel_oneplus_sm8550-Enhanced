@@ -880,6 +880,9 @@ static inline void l2cap_chan_unlock(struct l2cap_chan *chan)
 	mutex_unlock(&chan->lock);
 }
 
+bool l2cap_chan_lock_conn(struct l2cap_chan *chan);
+void l2cap_chan_unlock_conn(struct l2cap_chan *chan, bool conn_locked);
+
 static inline void l2cap_set_timer(struct l2cap_chan *chan,
 				   struct delayed_work *work, long timeout)
 {
