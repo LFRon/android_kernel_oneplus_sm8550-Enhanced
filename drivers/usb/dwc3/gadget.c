@@ -1734,6 +1734,8 @@ static int __dwc3_gadget_get_frame(struct dwc3 *dwc)
  * completion. It also won't clear the HWO bit in the TRB.
  * The command will also not complete immediately in that case.
  */
+static void dwc3_schedule_err_recovery(struct dwc3 *dwc);
+
 static int __dwc3_stop_active_transfer(struct dwc3_ep *dep, bool force, bool interrupt)
 {
 	struct dwc3_gadget_ep_cmd_params params;
@@ -1760,6 +1762,9 @@ static int __dwc3_stop_active_transfer(struct dwc3_ep *dep, bool force, bool int
 	if (ret)
 		dev_err_ratelimited(dep->dwc->dev,
 				"end transfer failed: %d\n", ret);
+
+	if (ret == -ETIMEDOUT && dep->dwc->errcov->state == DWC3_ERR_NONE)
+		dwc3_schedule_err_recovery(dep->dwc);
 
 	dep->resource_index = 0;
 
