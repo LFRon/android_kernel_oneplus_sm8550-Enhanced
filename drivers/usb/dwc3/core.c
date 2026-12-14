@@ -1641,6 +1641,11 @@ static int dwc3_probe(struct platform_device *pdev)
 	dwc = &vdwc->dwc;
 	dwc->dev = dev;
 
+	dwc->errcov = devm_kzalloc(dev, sizeof(*dwc->errcov), GFP_KERNEL);
+	if (!dwc->errcov)
+		return -ENOMEM;
+	dwc->errcov->dwc = dwc;
+
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res) {
 		dev_err(dev, "missing memory resource\n");

@@ -43,6 +43,7 @@
 #define DWC3_ENDPOINTS_NUM	32
 #define DWC3_XHCI_RESOURCES_NUM	2
 #define DWC3_ISOC_MAX_RETRIES	5
+#define DWC3_ERR_RECOVERY_MAX	3
 
 #define DWC3_SCRATCHBUF_SIZE	4096	/* each buffer is assumed to be 4KiB */
 #define DWC3_EVENT_BUFFERS_SIZE	4096
@@ -807,6 +808,25 @@ enum dwc3_link_state {
 	DWC3_LINK_STATE_MASK		= 0x0f,
 };
 
+enum dwc3_err_state {
+	DWC3_ERR_NONE = 0,
+	DWC3_ERR_RECOVERY,
+	DWC3_ERR_UNRECOVERABLE,
+};
+
+/*
+ * Private error-recovery state. Kept out of struct dwc3 so the layout of
+ * the module-visible struct dwc3 does not change; the pointer lives in
+ * an existing ANDROID_KABI_RESERVE slot.
+ */
+struct dwc3_err_recovery {
+	struct dwc3		*dwc;
+	struct work_struct	work;
+	struct mutex		connect_mutex;
+	enum dwc3_err_state	state;
+	u32			count;
+};
+
 /* TRB Length, PCM and Status */
 #define DWC3_TRB_SIZE_MASK	(0x00ffffff)
 #define DWC3_TRB_SIZE_LENGTH(n)	((n) & DWC3_TRB_SIZE_MASK)
@@ -1326,7 +1346,7 @@ struct dwc3 {
 				u8 padding2; u8 padding3; u8 padding4; u8 padding5;
 				u8 padding6; u8 padding7; });
 	ANDROID_KABI_USE(2, struct dentry *debug_root);
-	ANDROID_KABI_RESERVE(3);
+	ANDROID_KABI_USE(3, struct dwc3_err_recovery *errcov);
 	ANDROID_KABI_RESERVE(4);
 };
 
