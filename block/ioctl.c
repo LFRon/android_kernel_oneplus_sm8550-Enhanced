@@ -10,6 +10,7 @@
 #include <linux/fs.h>
 #include <linux/blktrace_api.h>
 #include <linux/pr.h>
+#include <linux/overflow.h>
 #include <linux/uaccess.h>
 #include "blk.h"
 
@@ -110,6 +111,23 @@ static int blkdev_reread_part(struct block_device *bdev, fmode_t mode)
 	return 0;
 }
 
+static int blk_validate_byte_range(struct block_device *bdev,
+				   uint64_t start, uint64_t len)
+{
+	unsigned int bs_mask = bdev_logical_block_size(bdev) - 1;
+	uint64_t end;
+
+	if ((start | len) & bs_mask)
+		return -EINVAL;
+	if (!len)
+		return -EINVAL;
+	if (check_add_overflow(start, len, &end) ||
+	    end > i_size_read(bdev->bd_inode))
+		return -EINVAL;
+
+	return 0;
+}
+
 static int blk_ioctl_discard(struct block_device *bdev, fmode_t mode,
 		unsigned long arg, unsigned long flags)
 {
@@ -131,13 +149,9 @@ static int blk_ioctl_discard(struct block_device *bdev, fmode_t mode,
 	start = range[0];
 	len = range[1];
 
-	if (start & 511)
-		return -EINVAL;
-	if (len & 511)
-		return -EINVAL;
-
-	if (start + len > i_size_read(bdev->bd_inode))
-		return -EINVAL;
+	err = blk_validate_byte_range(bdev, start, len);
+	if (err)
+		return err;
 
 	filemap_invalidate_lock(inode->i_mapping);
 	err = truncate_bdev_range(bdev, mode, start, start + len - 1);
