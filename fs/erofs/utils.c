@@ -267,7 +267,10 @@ void erofs_shrinker_unregister(struct super_block *sb)
 
 	mutex_lock(&sbi->umount_mutex);
 	/* clean up all remaining workgroups in memory */
-	erofs_shrink_workstation(sbi, ~0UL);
+	while (!xa_empty(&sbi->managed_pslots)) {
+		erofs_shrink_workstation(sbi, ~0UL);
+		cond_resched();
+	}
 
 	spin_lock(&erofs_sb_list_lock);
 	list_del(&sbi->list);
