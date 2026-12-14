@@ -1294,14 +1294,16 @@ static void hci_cc_le_set_ext_adv_enable(struct hci_dev *hdev,
 	struct hci_cp_ext_adv_set *set;
 	__u8 status = *((__u8 *) skb->data);
 	struct adv_info *adv = NULL, *n;
+	size_t len;
 
 	BT_DBG("%s status 0x%2.2x", hdev->name, status);
 
 	if (status)
 		return;
 
-	cp = hci_sent_cmd_data(hdev, HCI_OP_LE_SET_EXT_ADV_ENABLE);
-	if (!cp)
+	cp = hci_sent_cmd_data_len(hdev, HCI_OP_LE_SET_EXT_ADV_ENABLE, &len);
+	if (!cp || len < sizeof(*cp) ||
+	    len < sizeof(*cp) + cp->num_of_sets * sizeof(*set))
 		return;
 
 	set = (void *)cp->data;
