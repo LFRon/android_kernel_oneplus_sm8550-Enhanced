@@ -1876,6 +1876,32 @@ static void l2cap_le_conn_ready(struct l2cap_conn *conn)
 	}
 }
 
+/* Called with hdev->lock held. */
+static bool l2cap_is_blocked(struct hci_conn *hcon)
+{
+	return hcon->type == LE_LINK &&
+	       hci_bdaddr_list_lookup(&hcon->hdev->reject_list, &hcon->dst,
+				      bdaddr_dst_type(hcon));
+}
+
+/*
+ * Called with hdev->lock held. Frames from a peer on the reject list are
+ * dropped here instead of queueing work that would have to walk the list
+ * without the device lock. l2cap_recv_frame() serializes new pending frames
+ * with this function's purge via conn->chan_lock.
+ */
+static void l2cap_queue_pending_rx(struct l2cap_conn *conn)
+{
+	struct hci_conn *hcon = conn->hcon;
+
+	mutex_lock(&conn->chan_lock);
+	if (l2cap_is_blocked(hcon))
+		skb_queue_purge(&conn->pending_rx);
+	else if (!skb_queue_empty(&conn->pending_rx))
+		queue_work(hcon->hdev->workqueue, &conn->pending_rx_work);
+	mutex_unlock(&conn->chan_lock);
+}
+
 static void l2cap_conn_ready(struct l2cap_conn *conn)
 {
 	struct l2cap_chan *chan;
@@ -1914,7 +1940,7 @@ static void l2cap_conn_ready(struct l2cap_conn *conn)
 	if (hcon->type == LE_LINK)
 		l2cap_le_conn_ready(conn);
 
-	queue_work(hcon->hdev->workqueue, &conn->pending_rx_work);
+	l2cap_queue_pending_rx(conn);
 }
 
 /* Notify sockets that we cannot guaranty reliability anymore */
@@ -8276,7 +8302,9 @@ static void l2cap_recv_frame(struct l2cap_conn *conn, struct sk_buff *skb)
 
 	if (hcon->state != BT_CONNECTED) {
 		BT_DBG("queueing pending rx skb");
+		mutex_lock(&conn->chan_lock);
 		skb_queue_tail(&conn->pending_rx, skb);
+		mutex_unlock(&conn->chan_lock);
 		return;
 	}
 
@@ -8285,16 +8313,6 @@ static void l2cap_recv_frame(struct l2cap_conn *conn, struct sk_buff *skb)
 	len = __le16_to_cpu(lh->len);
 
 	if (len != skb->len) {
-		kfree_skb(skb);
-		return;
-	}
-
-	/* Since we can't actively block incoming LE connections we must
-	 * at least ensure that we ignore incoming data from them.
-	 */
-	if (hcon->type == LE_LINK &&
-	    hci_bdaddr_list_lookup(&hcon->hdev->reject_list, &hcon->dst,
-				   bdaddr_dst_type(hcon))) {
 		kfree_skb(skb);
 		return;
 	}
@@ -8335,8 +8353,14 @@ static void process_pending_rx(struct work_struct *work)
 
 	BT_DBG("");
 
-	while ((skb = skb_dequeue(&conn->pending_rx)))
+	while (1) {
+		mutex_lock(&conn->chan_lock);
+		skb = skb_dequeue(&conn->pending_rx);
+		mutex_unlock(&conn->chan_lock);
+		if (!skb)
+			break;
 		l2cap_recv_frame(conn, skb);
+	}
 }
 
 static struct l2cap_conn *l2cap_conn_add(struct hci_conn *hcon)
@@ -8995,6 +9019,7 @@ static void l2cap_recv_reset(struct l2cap_conn *conn)
 void l2cap_recv_acldata(struct hci_conn *hcon, struct sk_buff *skb, u16 flags)
 {
 	struct l2cap_conn *conn = hcon->l2cap_data;
+	bool blocked;
 	int len;
 
 	/* For AMP controller do not create l2cap conn */
@@ -9005,6 +9030,19 @@ void l2cap_recv_acldata(struct hci_conn *hcon, struct sk_buff *skb, u16 flags)
 		conn = l2cap_conn_add(hcon);
 
 	if (!conn)
+		goto drop;
+
+	/* Snapshot the reject-list decision under hdev->lock so no entry can
+	 * be freed while it is being read, and so partial frames from a
+	 * blocked peer do not stay queued.
+	 */
+	hci_dev_lock(hcon->hdev);
+	blocked = l2cap_is_blocked(hcon);
+	if (blocked)
+		l2cap_recv_reset(conn);
+	hci_dev_unlock(hcon->hdev);
+
+	if (blocked)
 		goto drop;
 
 	BT_DBG("conn %p len %u flags 0x%x", conn, skb->len, flags);
