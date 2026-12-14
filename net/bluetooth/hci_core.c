@@ -3662,6 +3662,14 @@ struct hci_dev *hci_alloc_dev_priv(int sizeof_priv)
 	if (!hdev)
 		return NULL;
 
+	hdev->mgmt_pending_lock = kzalloc(sizeof(*hdev->mgmt_pending_lock),
+					  GFP_KERNEL);
+	if (!hdev->mgmt_pending_lock) {
+		kfree(hdev);
+		return NULL;
+	}
+	mutex_init(hdev->mgmt_pending_lock);
+
 	hdev->pkt_type  = (HCI_DM1 | HCI_DH1 | HCI_HV1);
 	hdev->esco_type = (ESCO_HV1);
 	hdev->link_mode = (HCI_LM_ACCEPT);
@@ -3977,6 +3985,8 @@ void hci_release_dev(struct hci_dev *hdev)
 
 	ida_simple_remove(&hci_index_ida, hdev->id);
 	kfree_skb(hdev->sent_cmd);
+	mutex_destroy(hdev->mgmt_pending_lock);
+	kfree(hdev->mgmt_pending_lock);
 	kfree(hdev);
 }
 EXPORT_SYMBOL(hci_release_dev);

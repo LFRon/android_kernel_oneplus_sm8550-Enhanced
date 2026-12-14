@@ -611,7 +611,7 @@ struct hci_dev {
 	void (*cmd_timeout)(struct hci_dev *hdev);
 	bool (*prevent_wake)(struct hci_dev *hdev);
 
-	ANDROID_KABI_RESERVE(1);
+	ANDROID_KABI_USE(1, struct mutex *mgmt_pending_lock);
 	ANDROID_KABI_RESERVE(2);
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);

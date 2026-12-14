@@ -24,6 +24,7 @@ struct mgmt_pending_cmd {
 	struct list_head list;
 	u16 opcode;
 	int index;
+	struct hci_dev *hdev;
 	void *param;
 	size_t param_len;
 	struct sock *sk;
