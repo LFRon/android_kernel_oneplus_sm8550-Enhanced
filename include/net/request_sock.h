@@ -16,6 +16,7 @@
 #include <linux/types.h>
 #include <linux/bug.h>
 #include <linux/refcount.h>
+#include <linux/rcupdate.h>
 
 #include <net/sock.h>
 
@@ -47,6 +48,34 @@ struct saved_syn {
 	u32 tcp_hdrlen;
 	u8 data[];
 };
+
+/*
+ * Keep struct saved_syn itself ABI-identical.  Allocations reserve an
+ * rcu_head immediately before the public object; the pointer stored in
+ * request_sock/tcp_sock points at the public object, and the head is
+ * recovered from it when the object is retired.
+ */
+static inline struct saved_syn *saved_syn_alloc(size_t len, gfp_t gfp)
+{
+	struct rcu_head *head;
+
+	head = kmalloc(sizeof(*head) + sizeof(struct saved_syn) + len, gfp);
+	if (!head)
+		return NULL;
+
+	return (struct saved_syn *)(head + 1);
+}
+
+static inline void saved_syn_free_cb(struct rcu_head *head)
+{
+	kfree(head);
+}
+
+static inline void saved_syn_put(struct saved_syn *saved_syn)
+{
+	if (saved_syn)
+		call_rcu((struct rcu_head *)saved_syn - 1, saved_syn_free_cb);
+}
 
 /* struct request_sock - mini sock to represent a connection request
  */
@@ -117,7 +146,7 @@ static inline void __reqsk_free(struct request_sock *req)
 	req->rsk_ops->destructor(req);
 	if (req->rsk_listener)
 		sock_put(req->rsk_listener);
-	kfree(req->saved_syn);
+	saved_syn_put(req->saved_syn);
 	kmem_cache_free(req->rsk_ops->slab, req);
 }
 
