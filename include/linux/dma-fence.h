@@ -566,6 +566,8 @@ static inline ktime_t dma_fence_timestamp(struct dma_fence *fence)
 
 	while (!test_bit(DMA_FENCE_FLAG_TIMESTAMP_BIT, &fence->flags))
 		cpu_relax();
+	/* Order the timestamp load after the flag load. */
+	smp_rmb();
 
 	return fence->timestamp;
 }
