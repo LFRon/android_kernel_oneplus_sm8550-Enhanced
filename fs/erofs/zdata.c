@@ -959,7 +959,15 @@ static void z_erofs_decompress_kickoff(struct z_erofs_decompressqueue *io,
 	if (z_erofs_in_atomic()) {
 #ifdef CONFIG_EROFS_FS_PCPU_KTHREAD
 		struct kthread_worker *worker;
+#endif
 
+		/*
+		 * Update the strategy before queueing the work: the worker can
+		 * run immediately and unmount can free sbi before this function
+		 * returns.
+		 */
+		sbi->opt.readahead_sync_decompress = true;
+#ifdef CONFIG_EROFS_FS_PCPU_KTHREAD
 		rcu_read_lock();
 		worker = rcu_dereference(
 				z_erofs_pcpu_workers[raw_smp_processor_id()]);
@@ -973,7 +981,6 @@ static void z_erofs_decompress_kickoff(struct z_erofs_decompressqueue *io,
 #else
 		queue_work(z_erofs_workqueue, &io->u.work);
 #endif
-		sbi->opt.readahead_sync_decompress = true;
 		return;
 	}
 	gfp_flag = memalloc_noio_save();
