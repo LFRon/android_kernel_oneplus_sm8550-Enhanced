@@ -3607,6 +3607,7 @@ event_enable_func(struct trace_array *tr, struct ftrace_hash *hash,
 	data->enable = enable;
 	data->count = -1;
 	data->file = file;
+	data->ref = 1;
 
 	if (!param)
 		goto out_reg;
@@ -3649,6 +3650,7 @@ event_enable_func(struct trace_array *tr, struct ftrace_hash *hash,
 	} else if (ret < 0)
 		goto out_disable;
 	/* Just return zero, not the number of enabled functions */
+	data->ref--;
 	ret = 0;
  out:
 	mutex_unlock(&event_mutex);
