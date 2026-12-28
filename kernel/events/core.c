@@ -7269,11 +7269,16 @@ void perf_output_sample(struct perf_output_handle *handle,
 				perf_output_put(handle, data->br_stack->hw_idx);
 			perf_output_copy(handle, data->br_stack->entries, size);
 		} else {
+			u64 nr = 0;
+			u64 hw_idx = -1ULL;
+
 			/*
 			 * we always store at least the value of nr
 			 */
-			u64 nr = 0;
 			perf_output_put(handle, nr);
+
+			if (perf_sample_save_hw_index(event))
+				perf_output_put(handle, hw_idx);
 		}
 	}
 
@@ -7561,10 +7566,9 @@ void perf_prepare_sample(struct perf_event_header *header,
 
 	if (sample_type & PERF_SAMPLE_BRANCH_STACK) {
 		int size = sizeof(u64); /* nr */
+		if (perf_sample_save_hw_index(event))
+			size += sizeof(u64);
 		if (data->br_stack) {
-			if (perf_sample_save_hw_index(event))
-				size += sizeof(u64);
-
 			size += data->br_stack->nr
 			      * sizeof(struct perf_branch_entry);
 		}
